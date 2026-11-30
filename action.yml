@@ -1,6 +1,8 @@
+---
 name: 'swap-space'
 description: 'Resize or create swap space'
 author: 'actionhippie'
+
 inputs:
   size:
     description: |
@@ -12,8 +14,10 @@ inputs:
       Swap path if no swap exists, defaults to `/tmp`
     required: false
     default: '/tmp'
+
 runs:
   using: 'composite'
+
   steps:
     - name: Chainguard usage telemetry
       shell: bash
@@ -40,26 +44,28 @@ runs:
         echo
         swapon --show
         echo
+
     - name: Create or resize swap space
       shell: bash
       env:
-        INPUT_PATH: ${{ inputs.path }}
-        INPUT_SIZE: ${{ inputs.size }}
+        SWAP_PATH: ${{ inputs.path }}
+        SWAP_SIZE: ${{ inputs.size }}
       run: |
-        export SWAP_FILE=$(swapon --show=NAME | tail -n 1)
+          export SWAP_FILE=$(swapon --show=NAME | tail -n 1)
 
-        if test -z "${SWAP_FILE}"; then
-            export SWAP_FILE=$(sudo mktemp "${INPUT_PATH}/swap.XXXXXXXXXX")
-        else
-            sudo swapoff "${SWAP_FILE}"
-            sudo rm "${SWAP_FILE}"
-        fi
+          if test -z "${SWAP_FILE}"; then
+              export SWAP_FILE=$(sudo mktemp "${SWAP_PATH}/swap.XXXXXXXXXX")
+          else
+              sudo swapoff "${SWAP_FILE}"
+              sudo rm "${SWAP_FILE}"
+          fi
 
-        sudo fallocate -l "${INPUT_SIZE}" "${SWAP_FILE}"
+          sudo fallocate -l "${SWAP_SIZE}" "${SWAP_FILE}"
 
-        sudo chmod 600 "${SWAP_FILE}"
-        sudo mkswap "${SWAP_FILE}"
-        sudo swapon "${SWAP_FILE}"
+          sudo chmod 600 "${SWAP_FILE}"
+          sudo mkswap "${SWAP_FILE}"
+          sudo swapon "${SWAP_FILE}"
+
     - name: Swap space after modification
       shell: bash
       run: |
@@ -68,3 +74,5 @@ runs:
         echo
         swapon --show
         echo
+
+...

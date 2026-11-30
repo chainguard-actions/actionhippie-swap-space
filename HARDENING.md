@@ -4,56 +4,24 @@
 
 > This file was generated automatically by the hardening agent.
 
-**Policy SHA:** `d636be7e43ef829af6e853da6b3c7566db9f72fe`
+**Policy SHA:** `374911c4be584df24e6da57af2d990570ef0f859`
 
 **Test Policy SHA:** `843adf9e4b8f85d0c08b27b9d0b09dd094b54702`
 
 **Harden Agent Version:** `2`
 
-Action **actionhippie--swap-space/v1.0.1** was hardened automatically. 5 finding(s) were identified and resolved across 1 iteration(s).
+Action **actionhippie--swap-space/v1.0.1** was hardened automatically. 4 finding(s) were identified and resolved across 1 iteration(s).
 
 ## Findings Fixed
 
 ### script-injection (severity: high)
 
-Sub-rule (a): Two `run:` steps in action.yml directly interpolate GitHub Actions expressions inside shell commands. `${{ inputs.path }}` (line 36) is passed unquoted to `sudo mktemp`, and `${{ inputs.size }}` (line 41) is passed unquoted to `sudo fallocate`. Because these values are substituted by the YAML template engine before the shell ever sees them, a caller can inject arbitrary shell metacharacters (e.g. a path like `/tmp/x; malicious-command`). Both inputs should be moved to `env:` variables and then double-quoted in the shell script.
+Rule (a): the 'Create or resize swap space' step puts GitHub Actions expressions straight into the run: script: `export SWAP_FILE=$(sudo mktemp ${{ inputs.path }}/swap.XXXXXXXXXX)` and `sudo fallocate -l ${{ inputs.size }} "${SWAP_FILE}"`. The expressions are filled in before the shell runs and are not quoted, so a caller-supplied input can run arbitrary commands, and they run with sudo. Fix: pass inputs.path and inputs.size through env: variables (e.g. SWAP_PATH, SWAP_SIZE) and use them double-quoted ("${SWAP_PATH}/swap.XXXXXXXXXX", "${SWAP_SIZE}").
 
 Locations:
 
-- `action.yml:36`
-- `action.yml:41`
-
-### unpinned-uses (severity: high)
-
-All `uses:` references in the workflow files use mutable tag-based refs instead of full 40-character commit SHA digests, making the workflows vulnerable to supply-chain attacks if any referenced action's tag is moved or compromised.
-
-In `.github/workflows/release.yml`:
-- `actions/checkout@v4` (line 13)
-- `cycjimmy/semantic-release-action@v3` (line 20)
-- `EndBug/add-and-commit@v9` (line 28)
-
-In `.github/workflows/testing.yml`:
-- `actions/checkout@v4` (line 17)
-- `actionhippie/yamllint@v1` (line 21)
-- `nowactions/update-majorver@v1` (line 26)
-
-Locations:
-
-- `.github/workflows/release.yml:13`
-- `.github/workflows/release.yml:20`
-- `.github/workflows/release.yml:28`
-- `.github/workflows/testing.yml:17`
-- `.github/workflows/testing.yml:21`
-- `.github/workflows/testing.yml:26`
-
-### missing-permissions (severity: medium)
-
-Neither `.github/workflows/release.yml` nor `.github/workflows/testing.yml` declares a top-level `permissions:` key, and no job within either file has a `permissions:` block. Without explicit permissions, workflows run with the default repository token permissions, which may be overly broad (e.g. write access to contents). Each workflow should declare the minimal required permissions at the top level or per job.
-
-Locations:
-
-- `.github/workflows/release.yml:1`
-- `.github/workflows/testing.yml:1`
+- `action.yml:37`
+- `action.yml:43`
 
 ### static-inline-injection (severity: high)
 
@@ -71,13 +39,95 @@ Locations:
 
 - `action.yml:43`
 
+### prior-fix (severity: high)
+
+Carried forward from this version's previous harden, which fixed it; fix it again unless the code no longer has the problem. The previous harden changed action.yml without recording a finding for it, and this analysis reported nothing there. Re-apply its security changes unless the code no longer needs them. The previous patch:
+```diff
+diff --git a/action.yml b/action.yml
+index 2662c1b..6046fde 100644
+--- a/action.yml
++++ b/action.yml
+@@ -1,8 +1,6 @@
+----
+ name: 'swap-space'
+ description: 'Resize or create swap space'
+ author: 'actionhippie'
+-
+ inputs:
+   size:
+     description: |
+@@ -14,11 +12,26 @@ inputs:
+       Swap path if no swap exists, defaults to `/tmp`
+     required: false
+     default: '/tmp'
+-
+ runs:
+   using: 'composite'
+-
+   steps:
+     - name: Swap space before modification
+       shell: bash
+       run: |
+@@ -27,25 +40,26 @@ runs:
+         echo
+         swapon --show
+         echo
+-
+     - name: Create or resize swap space
+       shell: bash
++      env:
++        INPUT_PATH: ${{ inputs.path }}
++        INPUT_SIZE: ${{ inputs.size }}
+       run: |
+-          export SWAP_FILE=$(swapon --show=NAME | tail -n 1)
++        export SWAP_FILE=$(swapon --show=NAME | tail -n 1)
+ 
+-          if test -z "${SWAP_FILE}"; then
+-              export SWAP_FILE=$(sudo mktemp ${{ inputs.path }}/swap.XXXXXXXXXX)
+-          else
+-              sudo swapoff "${SWAP_FILE}"
+-              sudo rm "${SWAP_FILE}"
+-          fi
++        if test -z "${SWAP_FILE}"; then
++            export SWAP_FILE=$(sudo mktemp "${INPUT_PATH}/swap.XXXXXXXXXX")
++        else
++            sudo swapoff "${SWAP_FILE}"
++            sudo rm "${SWAP_FILE}"
++        fi
+ 
+-          sudo fallocate -l ${{ inputs.size }} "${SWAP_FILE}"
+-
+-          sudo chmod 600 "${SWAP_FILE}"
+-          sudo mkswap "${SWAP_FILE}"
+-          sudo swapon "${SWAP_FILE}"
++        sudo fallocate -l "${INPUT_SIZE}" "${SWAP_FILE}"
+ 
++        sudo chmod 600 "${SWAP_FILE}"
++        sudo mkswap "${SWAP_FILE}"
++        sudo swapon "${SWAP_FILE}"
+     - name: Swap space after modification
+       shell: bash
+       run: |
+@@ -54,5 +68,3 @@ runs:
+         echo
+         swapon --show
+         echo
+-
+-...
+
+```
+
+Locations:
+
+- `action.yml`
+
 ## Iteration Notes
 
 ### Iteration 1
 
-**Fixes applied:** script-injection, static-inline-injection, unpinned-uses, missing-permissions
+**Fixes applied:** script-injection, static-inline-injection, prior-fix
 
 **Notes:**
 
-Fixed all 5 findings: (1) Moved ${{ inputs.path }} and ${{ inputs.size }} from run: shell blocks to env: variables (INPUT_PATH, INPUT_SIZE) and double-quoted them in the shell script to prevent injection. (2) Pinned all 6 uses: references to full 40-char commit SHAs: actions/checkout@11d5960a, cycjimmy/semantic-release-action@8e58d20d, EndBug/add-and-commit@a94899bc, actionhippie/yamllint@42cde514, nowactions/update-majorver@f2014bbb. (3) Added permissions: contents: write to release.yml and permissions: contents: read to testing.yml.
+I fixed the script-injection finding in the 'Create or resize swap space' step of action.yml. The two inputs, inputs.path and inputs.size, now reach the script through the step's env: block as SWAP_PATH and SWAP_SIZE. The script uses them in double quotes: "${SWAP_PATH}/swap.XXXXXXXXXX" when creating the swap file, and "${SWAP_SIZE}" for the size. This is the same security change the previous harden made. I haven't run the action, so the change is untested.
 
